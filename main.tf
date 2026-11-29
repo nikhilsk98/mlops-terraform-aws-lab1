@@ -19,7 +19,7 @@ resource "aws_vpc" "myvpc" {
   cidr_block = var.vpc_cidr
 
   tags = {
-    Name = "${var.project_name}-vpc"
+    Name = "${local.name_prefix}-vpc"
   }
 }
 
@@ -28,7 +28,7 @@ resource "aws_subnet" "mysubnet1" {
   cidr_block = var.subnet_cidr
 
   tags = {
-    Name = "${var.project_name}-subnet-1"
+    Name = "${local.name_prefix}-subnet-1"
   }
 }
 
@@ -37,6 +37,6 @@ resource "aws_instance" "myec2" {
   instance_type = var.instance_type
 
   tags = {
-    Name = "${var.project_name}-ec2"
+    Name = "${local.name_prefix}-ec2"
   }
 }

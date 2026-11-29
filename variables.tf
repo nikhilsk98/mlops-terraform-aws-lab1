@@ -48,3 +48,20 @@ variable "subnet_cidr" {
   type        = string
   default     = "10.0.1.0/24"
 }
+
+variable "owner" {
+  description = "Value for the Owner tag on every resource."
+  type        = string
+  default     = "nikhilsk98"
+}
+
+variable "environment" {
+  description = "Deployment environment, used in the Environment tag."
+  type        = string
+  default     = "dev"
+
+  validation {
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "environment must be one of: dev, staging, prod."
+  }
+}
