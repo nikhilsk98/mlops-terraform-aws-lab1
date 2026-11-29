@@ -65,3 +65,31 @@ variable "environment" {
     error_message = "environment must be one of: dev, staging, prod."
   }
 }
+
+variable "allowed_ssh_cidrs" {
+  description = "CIDR blocks allowed to SSH (port 22) into the instance. Empty list = no inbound SSH at all."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for c in var.allowed_ssh_cidrs : can(cidrhost(c, 0)) && c != "0.0.0.0/0"])
+    error_message = "Each entry must be a valid CIDR, and 0.0.0.0/0 is not allowed. Use your own IP, e.g. 203.0.113.10/32."
+  }
+}
+
+variable "root_volume_size" {
+  description = "Root EBS volume size in GiB (free tier covers up to 30 GiB total)."
+  type        = number
+  default     = 8
+
+  validation {
+    condition     = var.root_volume_size >= 8 && var.root_volume_size <= 30
+    error_message = "root_volume_size must be between 8 and 30 GiB to stay inside the free tier."
+  }
+}
+
+variable "create_artifact_bucket" {
+  description = "Whether to create the versioned, encrypted S3 bucket for ML artifacts."
+  type        = bool
+  default     = true
+}
