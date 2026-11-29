@@ -1,30 +1,42 @@
-provider "aws" {
-    region = "us-east-1"
-}
+# Look up the latest Amazon Linux 2023 AMI for the selected region instead of
+# hardcoding an AMI ID (AMI IDs are region-specific and go stale over time).
+data "aws_ami" "amazon_linux" {
+  most_recent = true
+  owners      = ["amazon"]
 
-# resource "<provider>_<resource_type>" "<resource_name>" {
-#     <attribute> = "<value>"
-# }
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023.*-x86_64"]
+  }
 
-resource "aws_instance" "myec2" {
-    ami = "ami-0e2c8caa4b6378d8c"
-    instance_type = "t2.micro"
-    tags = {
-        Name = "myec2"
-    }
-}
-
-resource "aws_subnet" "mysubnet1" {
-    vpc_id = aws_vpc.myvpc.id
-    cidr_block = "10.0.1.0/24"
-    tags = {
-        Name = "mysubnet1"
-    }
+  filter {
+    name   = "virtualization-type"
+    values = ["hvm"]
+  }
 }
 
 resource "aws_vpc" "myvpc" {
-    cidr_block = "10.0.0.0/16"
-    tags = {
-        Name = "myvpc"
-    }
+  cidr_block = var.vpc_cidr
+
+  tags = {
+    Name = "${var.project_name}-vpc"
+  }
+}
+
+resource "aws_subnet" "mysubnet1" {
+  vpc_id     = aws_vpc.myvpc.id
+  cidr_block = var.subnet_cidr
+
+  tags = {
+    Name = "${var.project_name}-subnet-1"
+  }
+}
+
+resource "aws_instance" "myec2" {
+  ami           = data.aws_ami.amazon_linux.id
+  instance_type = var.instance_type
+
+  tags = {
+    Name = "${var.project_name}-ec2"
+  }
 }
