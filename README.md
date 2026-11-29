@@ -63,7 +63,133 @@ Every resource gets `Project`, `Owner`, `Environment`, and `ManagedBy` tags.
 - `terraform fmt -recursive`: clean
 - `terraform init`: succeeds (hashicorp/aws provider, pinned to `~> 5.0`)
 - `terraform validate`: `Success! The configuration is valid.`
-- `terraform plan` / `apply`: not run yet for this version, because my AWS session credentials had expired when I validated it. With working credentials, the plan should show **12 resources to add** with the default variables: VPC, subnet, IGW, route table, route table association, SG, SG egress rule, EC2 instance, and S3 bucket + versioning + encryption + public access block. No SSH rule is created while `allowed_ssh_cidrs` is empty.
+- `terraform plan` / `apply` / `destroy`: run end to end on an AWS Academy Learner Lab account (`us-east-1`). See "Execution Evidence" below.
+
+## Execution Evidence
+
+Run on an AWS Academy Learner Lab account in `us-east-1`. Output is trimmed, and the AWS account ID is redacted as `<ACCOUNT_ID>`.
+
+### Part 2: Plan and apply
+
+`terraform plan` with the default variables:
+
+```
+  # aws_instance.myec2 will be created
+  # aws_internet_gateway.igw will be created
+  # aws_route_table.public will be created
+  # aws_route_table_association.public will be created
+  # aws_s3_bucket.artifacts[0] will be created
+  # aws_s3_bucket_public_access_block.artifacts[0] will be created
+  # aws_s3_bucket_server_side_encryption_configuration.artifacts[0] will be created
+  # aws_s3_bucket_versioning.artifacts[0] will be created
+  # aws_security_group.ec2 will be created
+  # aws_subnet.mysubnet1 will be created
+  # aws_vpc.myvpc will be created
+  # aws_vpc_security_group_egress_rule.all will be created
+Plan: 12 to add, 0 to change, 0 to destroy.
+```
+
+Free-tier check: one `t2.micro` with an 8 GiB encrypted gp3 volume. There's no NAT gateway and no Elastic IP.
+
+`terraform apply -auto-approve` created the VPC, subnet, internet gateway, route table, association, security group, egress rule and EC2 instance. The S3 bucket was created but then failed with:
+
+```
+Error: reading S3 Bucket (mlops-tf-lab1-dev-artifacts-<ACCOUNT_ID>-us-east-1) object lock configuration:
+... AccessDenied: ... not authorized to perform: s3:GetBucketObjectLockConfiguration ...
+with an explicit deny in a service control policy
+```
+
+The Terraform AWS provider reads a bucket's object-lock configuration after creating it, and the Learner Lab account's service control policy denies that call. It's an account restriction, not a configuration error, and it would fail the same way on every refresh. So I removed the bucket with the configuration's own toggle, which also covers the lab's "remove a single resource" step (Part 5). I passed it on the command line, so the committed default is unchanged:
+
+```
+$ terraform apply -auto-approve -refresh=false -var create_artifact_bucket=false
+  # aws_s3_bucket.artifacts[0] will be destroyed
+  # (because index [0] is out of range for count)
+Plan: 0 to add, 0 to change, 1 to destroy.
+aws_s3_bucket.artifacts[0]: Destruction complete after 0s
+Apply complete! Resources: 0 added, 0 changed, 1 destroyed.
+```
+
+On a regular AWS account, the bucket and its three settings are created normally (12 resources).
+
+`terraform output` after apply:
+
+```
+ami_id               = "ami-000d209a4fc9822c4"
+ami_name             = "al2023-ami-2023.12.20261127.0-kernel-6.18-x86_64"
+common_tags          = { Environment = "dev", ManagedBy = "Terraform", Owner = "nikhilsk98", Project = "mlops-tf-lab1" }
+instance_arn         = "arn:aws:ec2:us-east-1:<ACCOUNT_ID>:instance/i-05fdbe143d347a5f9"
+instance_id          = "i-05fdbe143d347a5f9"
+instance_public_dns  = "ec2-184-198-219-151.compute-1.amazonaws.com"
+instance_public_ip   = "184.198.219.151"
+security_group_id    = "sg-03b6998930138f1e3"
+subnet_id            = "subnet-015b4ac99103ea9a9"
+vpc_id               = "vpc-05f87e3d368b71898"
+```
+
+### Part 3: Modify a resource (in-place update)
+
+I changed the `Owner` tag, which reaches every resource through `default_tags`, and re-applied:
+
+```
+$ terraform plan -var create_artifact_bucket=false -var owner=nikhilsk98-modified
+  # aws_instance.myec2 will be updated in-place
+  # aws_internet_gateway.igw will be updated in-place
+  # aws_route_table.public will be updated in-place
+  # aws_security_group.ec2 will be updated in-place
+  # aws_subnet.mysubnet1 will be updated in-place
+  # aws_vpc.myvpc will be updated in-place
+  # aws_vpc_security_group_egress_rule.all will be updated in-place
+          ~ "Owner"       = "nikhilsk98" -> "nikhilsk98-modified"
+Plan: 0 to add, 7 to change, 0 to destroy.
+
+$ terraform apply -auto-approve -var create_artifact_bucket=false -var owner=nikhilsk98-modified
+aws_instance.myec2: Modifications complete after 2s [id=i-05fdbe143d347a5f9]
+Apply complete! Resources: 0 added, 7 changed, 0 destroyed.
+```
+
+The instance kept its ID (`i-05fdbe143d347a5f9`) and stayed `running`, and AWS showed the new tag (`Owner = nikhilsk98-modified`). Nothing was replaced.
+
+### Part 4: Inspect state
+
+```
+$ terraform state list
+data.aws_ami.amazon_linux
+data.aws_availability_zones.available
+data.aws_caller_identity.current
+aws_instance.myec2
+aws_internet_gateway.igw
+aws_route_table.public
+aws_route_table_association.public
+aws_security_group.ec2
+aws_subnet.mysubnet1
+aws_vpc.myvpc
+aws_vpc_security_group_egress_rule.all
+
+$ terraform show   (excerpt)
+# aws_instance.myec2:
+    id             = "i-05fdbe143d347a5f9"
+    instance_state = "running"
+    instance_type  = "t2.micro"
+# aws_subnet.mysubnet1:
+    cidr_block     = "10.0.1.0/24"
+# aws_vpc.myvpc:
+    cidr_block     = "10.0.0.0/16"
+```
+
+### Part 5: Destroy
+
+```
+$ terraform destroy -auto-approve -var create_artifact_bucket=false -var owner=nikhilsk98-modified
+Plan: 0 to add, 0 to change, 8 to destroy.
+Destroy complete! Resources: 8 destroyed.
+```
+
+Checked afterwards with the AWS CLI:
+- the instance is `terminated`
+- no lab VPCs, security groups or internet gateways remain
+- no lab S3 buckets, EBS volumes or Elastic IPs remain
+- `terraform state list` shows no managed resources
 
 ## Free-tier notes
 
